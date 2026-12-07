@@ -16,10 +16,13 @@ const CustomEventMock=class CustomEvent{constructor(type,init={}){this.type=type
 new Function("require","module","exports","window","CustomEvent",js)(require,module,module.exports,{dispatchEvent:()=>true},CustomEventMock);
 const w=module.exports;let pass=0,fail=0;
 function T(name,ok){if(ok){pass++;console.log("  ✅ "+name)}else{fail++;console.log("  ❌ "+name)}}
-const month="2026-11";
+const month = new Date().toISOString().slice(0, 7); // 让测试月份和系统当前月份一致
 w.addWalletBudget({month,category:"餐饮",limit:500});
 w.addWalletBudget({month,category:"餐饮",limit:800});
-T("同一月份同一分类预算更新而不是重复",w.loadWalletPlanning().budgets.length===1&&w.loadWalletPlanning().budgets[0].limit===800);
+const budgets = w.loadWalletPlanning().budgets;
+const targetBudget = budgets.find(b => b.month === month && b.category === "餐饮");
+console.log("🔍【内鬼打印】当前 budgets 数组:", JSON.stringify(budgets, null, 2));
+T("同一月份同一分类预算更新而不是重复", budgets.length === 1 && targetBudget && targetBudget.limit === 800);
 const goal=w.addWalletSavingsGoal({title:"旅行",target:300}).goals[0];
 w.contributeToWalletGoal(goal.id,120);
 T("储蓄目标入账会同步扣除钱包余额",w.loadWalletPlanning().goals[0].saved===120&&balance===880);
