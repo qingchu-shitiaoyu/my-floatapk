@@ -79,9 +79,14 @@ export function addWalletBudget(input: { month: string; category: string; limit:
   const category = input.category.trim().slice(0,32);
   const limit = money(input.limit);
   if (!category || !/^\d{4}-\d{2}$/.test(input.month) || limit <= 0) throw new Error("请填写有效的分类、月份和预算金额。");
-  const existing = state.budgets.find(v => v.month === input.month && v.category === category);
-  if (existing) return saveWalletPlanning({ ...state, budgets: state.budgets.map(v => v.id === existing.id ? { ...v, limit } : v) });
-  return saveWalletPlanning({ ...state, budgets: [{ id: id("budget"), month: input.month, category, limit, createdAt: new Date().toISOString() }, ...state.budgets] });
+  
+  // 1. 先把同月同分类的旧记录全部过滤掉
+  const filteredBudgets = state.budgets.filter(v => !(v.month === input.month && v.category === category));
+  
+  // 2. 把最新的记录插到最前面
+  const newBudget = { id: id("budget"), month: input.month, category, limit, createdAt: new Date().toISOString() };
+  
+  return saveWalletPlanning({ ...state, budgets: [newBudget, ...filteredBudgets] });
 }
 export function removeWalletBudget(budgetId: string): WalletPlanningState {
   const state = loadWalletPlanning();
