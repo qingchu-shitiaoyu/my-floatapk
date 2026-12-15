@@ -5806,7 +5806,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
               {!activeApp && openFolderId && folders[openFolderId] && (() => {
                 const folder = folders[openFolderId];
                 const memberPages: DesktopIconId[][] = [];
-                for (let i = 0; i < folder.icons.length; i += 4) {
+                for (let i = 0; i < folder.icons.length; i += 9) {
                   memberPages.push(folder.icons.slice(i, i + 9));
                 }
                 if (memberPages.length === 0) memberPages.push([]);
