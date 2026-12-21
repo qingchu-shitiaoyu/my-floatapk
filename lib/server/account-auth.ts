@@ -47,8 +47,11 @@ export async function deleteSessionToken(token: string): Promise<void> { if (!to
 const SELF_HOSTED_ACCOUNT: AppAccount = { id: "local_user", username: "local_user", displayName: "本地用户", status: "active" };
 function isMissingCurrentAccountRpc(error: string): boolean { return /app_get_current_account|PGRST202|Could not find the function|schema cache|does not exist/i.test(error); }
 export async function getCurrentAccount(request: Request): Promise<AppAccount | null> {
-  if (isSelfHostedModeEnabled()) return { ...SELF_HOSTED_ACCOUNT };
-  const token = readCookie(request, ACCOUNT_SESSION_COOKIE); if (!token) return null;
+ const token = readCookie(request, ACCOUNT_SESSION_COOKIE);
+  if (!token) {
+    if (isSelfHostedModeEnabled()) return { ...SELF_HOSTED_ACCOUNT };
+    return null;
+  }
   const tokenHash = hashSessionToken(token); const now = new Date(); const nowIso = now.toISOString();
   const rpc = await supabaseRestFetch<AppUserRecord[]>("rpc/app_get_current_account", { method: "POST", body: JSON.stringify({ p_token_hash: tokenHash, p_now: nowIso, p_touch_interval_seconds: Math.round(SESSION_TOUCH_INTERVAL_MS / 1000) }) });
   if (rpc.ok) return rpc.data[0] ? toPublicAccount(rpc.data[0]) : null;
