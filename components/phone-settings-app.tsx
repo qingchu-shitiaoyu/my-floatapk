@@ -163,7 +163,7 @@ export function PhoneSettingsApp({ onClose, onNotice }: SettingsPageProps) {
     // ── 管理中心入口：仅 role=admin 的账号可见 ──
     const [isAdmin, setIsAdmin] = useState(false);
     useEffect(() => {
-        if (selfHostedMode || !account) return;
+        if (!account || account.id === "local_user") return;
         let cancelled = false;
         void fetchIsAdmin().then(result => { if (!cancelled) setIsAdmin(result); });
         return () => { cancelled = true; };
@@ -500,7 +500,7 @@ export function PhoneSettingsApp({ onClose, onNotice }: SettingsPageProps) {
             <PageShell title={title} onBack={handleBack} rightAction={currentPage !== "main" ? subpageRightActions[currentPage] : undefined} bodyRef={pageBodyRef}>
                 {currentPage === "main" && (
                     <div className="page-menu settings-main-menu">
-                        {!selfHostedMode && (
+                        {(!selfHostedMode || (account && account.id !== "local_user")) && (
                             <button type="button" className="settings-account-card" onClick={() => setAccountSheetOpen(true)}>
                                 <span className="settings-account-avatar"><GlassIcon name="account" /></span>
                                 <span className="settings-account-copy">
