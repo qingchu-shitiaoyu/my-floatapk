@@ -41,8 +41,8 @@ const gatePanelFallbackStyle: CSSProperties = {
 
 export function AccountGate({ children }: AccountGateProps) {
   const selfHostedMode = isSelfHostedModeEnabled();
-  const [status, setStatus] = useState<GateStatus>(selfHostedMode ? "ready" : "checking");
-  const [account, setAccount] = useState<AccountProfile | null>(selfHostedMode ? SELF_HOSTED_ACCOUNT : null);
+  const [status, setStatus] = useState<GateStatus>("checking");
+  const [account, setAccount] = useState<AccountProfile | null>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [activationCode, setActivationCode] = useState("");
@@ -50,14 +50,6 @@ export function AccountGate({ children }: AccountGateProps) {
   const [error, setError] = useState("");
 
   async function refreshAccount() {
-    if (selfHostedMode) {
-      setAccount(SELF_HOSTED_ACCOUNT);
-      saveActiveAccountId(SELF_HOSTED_ACCOUNT.id);
-      setStatus("ready");
-      setError("");
-      return;
-    }
-
     let result: Awaited<ReturnType<typeof fetchCurrentAccount>>;
     try {
       result = await fetchCurrentAccount();
@@ -68,6 +60,14 @@ export function AccountGate({ children }: AccountGateProps) {
       setAccount(result.account);
       // 按账号隔离的本地缓存据此判定归属，账号一解析出来就落一份
       saveActiveAccountId(result.account.id);
+      setStatus("ready");
+      setError("");
+      return;
+    }
+    // 自部署模式且确实没有真实账号时，才兜底本地用户
+    if (selfHostedMode && result.error !== ACCOUNT_NETWORK_ERROR) {
+      setAccount(SELF_HOSTED_ACCOUNT);
+      saveActiveAccountId(SELF_HOSTED_ACCOUNT.id);
       setStatus("ready");
       setError("");
       return;
@@ -84,14 +84,6 @@ export function AccountGate({ children }: AccountGateProps) {
   }
 
   useEffect(() => {
-    if (selfHostedMode) {
-      setAccount(SELF_HOSTED_ACCOUNT);
-      saveActiveAccountId(SELF_HOSTED_ACCOUNT.id);
-      setStatus("ready");
-      setError("");
-      return;
-    }
-
     void refreshAccount();
     // 网络恢复（含 WiFi↔流量切换完成）时自动重试校验
     const onOnline = () => {
@@ -132,13 +124,6 @@ export function AccountGate({ children }: AccountGateProps) {
   }
 
   async function handleLogout() {
-    if (selfHostedMode) {
-      setAccount(SELF_HOSTED_ACCOUNT);
-      saveActiveAccountId(SELF_HOSTED_ACCOUNT.id);
-      setStatus("ready");
-      return;
-    }
-
     await logoutAccount();
     setAccount(null);
     saveActiveAccountId("");
