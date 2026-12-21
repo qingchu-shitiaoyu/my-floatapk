@@ -150,9 +150,6 @@ async function resolveReport(reportId: string, resolution: string, actorLabel: s
 
 export async function POST(request: NextRequest) {
   try {
-    if (isSelfHostedModeEnabled()) {
-      return NextResponse.json({ ok: false, error: "内容管理需要账号系统（联机模式），单机模式暂不支持。" }, { status: 400 });
-    }
     if (!getSupabaseServerConfig()) {
       return NextResponse.json({ ok: false, error: "服务端未配置 Supabase。" }, { status: 503 });
     }
