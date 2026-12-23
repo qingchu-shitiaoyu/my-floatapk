@@ -43,6 +43,32 @@ export function buildLifeScenePromptContext(state: VirtualLifeState, scene: Life
   const lastCharacterTurnActionOnly = lastCharacterTurnHasAction && !lastCharacterTurnHasDialogue;
   const viewerNow = viewerId ? resolveActorLifeNow(getActorClock(state, "character", viewerId)) : null;
   const viewerNowMs = viewerNow?.getTime() ?? Date.now();
+  const descriptionText = scene.currentDescription?.trim() || "";
+  const descriptionUpdatedMs = scene.currentDescriptionUpdatedAt ? Date.parse(scene.currentDescriptionUpdatedAt) : Number.NaN;
+  const descriptionUpdatedLabel = Number.isFinite(descriptionUpdatedMs)
+    ? new Date(descriptionUpdatedMs).toLocaleString("zh-CN", { hour12: false })
+    : "";
+  const descriptionAgeMs = Number.isFinite(descriptionUpdatedMs) ? Math.max(0, viewerNowMs - descriptionUpdatedMs) : Number.NaN;
+  const descriptionAgeLabel = Number.isFinite(descriptionAgeMs)
+    ? descriptionAgeMs < 60_000
+      ? "刚刚"
+      : descriptionAgeMs < 3_600_000
+        ? `${Math.max(1, Math.round(descriptionAgeMs / 60_000))} 分钟前`
+        : descriptionAgeMs < 86_400_000
+          ? `${Math.max(1, Math.round(descriptionAgeMs / 3_600_000))} 小时前`
+          : `${Math.max(1, Math.round(descriptionAgeMs / 86_400_000))} 天前`
+    : "";
+  const descriptionLine = descriptionText
+    ? [
+        descriptionUpdatedLabel
+          ? `【当前现场描述（更新于 ${descriptionUpdatedLabel}${descriptionAgeLabel ? `，约${descriptionAgeLabel}` : ""}；由本场景原始行动与对白整理，用于保持连续性，不得覆盖原始记录）】`
+          : "【当前现场描述（更新时间未知，可能是较早的整理结果；由本场景原始行动与对白整理，用于保持连续性，不得覆盖原始记录）】",
+        descriptionText,
+        descriptionUpdatedLabel
+          ? `注意：这是 ${descriptionUpdatedLabel} 整理出的现场快照，不是实时状态；如果距离现在已经过去一段时间，不要把它当作此刻正在发生的事，请以当前时间、最近互动和参与者当前活动为准。`
+          : "注意：这份描述缺少更新时间，可能是较早的旧快照；不要把它当作此刻正在发生的事，请以当前时间、最近互动和参与者当前活动为准。",
+      ].join("\n")
+    : "";
   const upcomingSchedule = viewerId ? state.schedules
     .filter(slot => slot.ownerType === "character" && slot.ownerId === viewerId && new Date(slot.endAt).getTime() >= viewerNowMs - 60 * 60_000)
     .sort((a, b) => a.startAt.localeCompare(b.startAt))
@@ -59,7 +85,7 @@ export function buildLifeScenePromptContext(state: VirtualLifeState, scene: Life
     `住宅ID：${homeLocations.map(home => `${home.id}=${home.name}${(home.residents ?? []).length ? `（同住：${(home.residents ?? []).join("、")}）` : ""}`).join("；")}`,
     "地点规则：home 是玩家家；home-角色ID 是对应角色的家；若地点库中的 residents 指向某角色，则该角色住在该住宅。去其他角色家做客、吃饭或留宿时，必须使用对方住宅对应的 locationId；不得把其他人的家改写成自己的家。没有匹配的住宅 ID 时，不要猜测或默认玩家家。",
     location?.description ? `地点固定描写：${location.description}` : "",
-    scene.currentDescription?.trim() ? `【当前现场描述（由本场景原始行动与对白整理；用于保持连续性，不得覆盖原始记录）】\n${scene.currentDescription.trim()}` : "",
+    descriptionLine,
     location?.atmosphere ? `地点氛围：${location.atmosphere}` : "",
     location?.layout ? `固定空间布局：${location.layout}` : "",
     location?.props?.length ? `场景中可持续使用的道具：${location.props.join("、")}` : "",
@@ -67,7 +93,17 @@ export function buildLifeScenePromptContext(state: VirtualLifeState, scene: Life
     ...scene.participants.filter(participant => participant.ownerType === "character" && location?.characterHabits?.[participant.ownerId]).map(participant => `角色 ${participant.ownerId} 在此地点的习惯：${location!.characterHabits![participant.ownerId]}`),
     "地点描写、空间布局和道具是持续场景的固定环境事实；角色可以基于这些细节行动，除非用户明确修改，不要随意重置或凭空替换。",
     "参与者当前活动：",
-    ...scene.participants.map(participant => `- ${participant.ownerType} ${participant.ownerId}：${participant.activity || "当前活动未知"}；对玩家的认知：${participant.awarenessByActorId.player || "尚未判定"}`),
+    ...scene.participants.map(participant => {
+      const actor = participant.ownerType === "character"
+        ? state.actorStates.find(item => item.ownerType === "character" && item.ownerId === participant.ownerId)
+        : undefined;
+      const awakeUntil = actor?.sceneAwakeUntil ? Date.parse(actor.sceneAwakeUntil) : Number.NaN;
+      const awakeForScene = participant.ownerType === "character"
+        && Number.isFinite(awakeUntil)
+        && awakeUntil > Date.now()
+        && /睡眠|睡觉|睡着|入睡|午休/.test(participant.activity || "");
+      return `- ${participant.ownerType} ${participant.ownerId}：${awakeForScene ? "已被现场互动叫醒，暂时保持清醒（原睡眠日程未改写）" : (participant.activity || "当前活动未知")}；对玩家的认知：${participant.awarenessByActorId.player || "尚未判定"}`;
+    }),
     viewerId ? "【角色自己的近期行程与承诺（仅用于内部决策，不要主动把整张行程表念给玩家）】" : "",
     viewerNow ? `角色当前虚拟时间：${viewerNow.toLocaleString("zh-CN")}` : "",
     ...upcomingSchedule.map(slot => `- ${new Date(slot.startAt).toLocaleString("zh-CN")}–${new Date(slot.endAt).toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit",hour12:false})}：${slot.title}；地点：${slot.plannedLocationName || "未确定"}；来源：${slot.source}${slot.source === "manual" ? "（玩家手动安排，优先尊重）" : slot.source === "character-tool" ? "（角色主动调整）" : ""}`),

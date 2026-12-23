@@ -15,6 +15,7 @@ import {
     getChatMessagePreview,
     pushChatMessage,
     removeChatContact,
+    resolveSessionCharacterId,
     normalizeVisionImagePromptLimit,
     MAX_VISION_IMAGE_PROMPT_LIMIT,
     loadChatAppSettings,
@@ -36,7 +37,8 @@ import {
     pruneExpiredGroupMutes,
     type GroupAdminAction,
 } from "@/lib/group-admin";
-import { clearChatOfflineTurns } from "@/lib/chat-offline-storage";
+import { clearChatOfflineTurns, loadChatOfflineTurns } from "@/lib/chat-offline-storage";
+import { MAX_OFFLINE_HISTORY_COUNT, normalizeOfflineHistoryCount, resolveOfflineHistoryCounts } from "@/lib/offline-prompt-builder";
 import { removeChatSessionCompletely } from "@/lib/chat-session-remove";
 import { triggerDeleteFriendReaction } from "@/lib/friend-request-engine";
 import { loadCharacters, saveCharacters } from "@/lib/character-storage";
@@ -282,6 +284,36 @@ function getSearchHaystack(msg: ChatMessage): string {
     ].filter(Boolean).join("\n");
 }
 
+function OfflineHistoryCountInput({ value, ariaLabel, onCommit }: { value: number; ariaLabel: string; onCommit: (value: number) => void }) {
+    const [draft, setDraft] = useState(String(value));
+    const [focused, setFocused] = useState(false);
+    useEffect(() => {
+        if (!focused) setDraft(String(value));
+    }, [value, focused]);
+    const commitDraft = () => {
+        const trimmed = draft.trim();
+        const next = normalizeOfflineHistoryCount(trimmed === "" ? undefined : trimmed, value);
+        setDraft(String(next));
+        onCommit(next);
+    };
+    return (
+        <input
+            type="number"
+            min={0}
+            max={MAX_OFFLINE_HISTORY_COUNT}
+            step={1}
+            inputMode="numeric"
+            aria-label={ariaLabel}
+            value={draft}
+            onFocus={() => setFocused(true)}
+            onBlur={() => { setFocused(false); commitDraft(); }}
+            onChange={event => setDraft(event.target.value)}
+            onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
+            className="offline-history-count-input"
+        />
+    );
+}
+
 function ChatInfoIcon({ icon: Icon, color }: { icon: LucideIcon; color: string }) {
     return (
         <span className="chat-info-icon" style={chatInfoIconStyle(color)}>
@@ -430,6 +462,8 @@ export function ChatSettingsPanel({
     const [visionLimitUsesGlobal, setVisionLimitUsesGlobal] = useState(session.visionImagePromptLimitUsesGlobal !== false);
     const [bilingualTranslationEnabled, setBilingualTranslationEnabled] = useState(session.bilingualTranslationEnabled !== false);
     const [offlineSummaryRetry, setOfflineSummaryRetry] = useState(session.offlineSummaryRetry !== false);
+    const [offlineRawHistoryCount, setOfflineRawHistoryCount] = useState(() => resolveOfflineHistoryCounts(session).rawCount);
+    const [offlineSummaryHistoryCount, setOfflineSummaryHistoryCount] = useState(() => resolveOfflineHistoryCounts(session).summaryCount);
     const [collapseBilingualTranslation, setCollapseBilingualTranslation] = useState(session.collapseBilingualTranslation !== false);
     const [discardInvalidStickers, setDiscardInvalidStickers] = useState(session.discardInvalidStickers === true);
     // 流式生成：按会话区分（线上/线下），存 ChatSession 字段，默认关
@@ -596,7 +630,11 @@ export function ChatSettingsPanel({
             const blob = await createChatRecordExport(session, characterName);
             const safeName = characterName.replace(/[\\/:*?"<>|]+/g, "-").slice(0, 40) || "聊天";
             await downloadFile(blob, `Float-${safeName}-聊天记录.json`);
-            setChatTransferStatus({ success: true, message: `已导出 ${loadChatMessages(session.id).length} 条消息。` });
+            const offlineCount = loadChatOfflineTurns(session.id).length;
+            setChatTransferStatus({
+                success: true,
+                message: `已导出 ${loadChatMessages(session.id).length} 条线上消息、${offlineCount} 条线下记录（含线下场景图）。`,
+            });
         } catch (error) {
             setChatTransferStatus({ success: false, message: error instanceof Error ? error.message : "导出失败" });
         } finally {
@@ -612,7 +650,7 @@ export function ChatSettingsPanel({
             const result = await importChatRecordFile(file, session);
             setChatTransferStatus({
                 success: true,
-                message: `已导入 ${result.inserted} 条消息，恢复 ${result.mediaRestored} 个媒体文件${result.skipped ? `，跳过 ${result.skipped} 条重复或无效记录` : ""}。`,
+                message: `已导入 ${result.inserted} 条线上消息${result.offlineInserted ? `、${result.offlineInserted} 条线下记录` : ""}，恢复 ${result.mediaRestored} 个媒体文件${result.skipped + result.offlineSkipped ? `，跳过 ${result.skipped + result.offlineSkipped} 条重复或无效记录` : ""}。`,
             });
         } catch (error) {
             setChatTransferStatus({ success: false, message: error instanceof Error ? error.message : "导入失败" });
@@ -1141,7 +1179,7 @@ export function ChatSettingsPanel({
                         <ChatInfoIcon icon={Download} color={BINDING_ACCENTS.preset} />
                         <div className="menu-label-group">
                             <span className="menu-label">导出聊天记录</span>
-                            <span className="menu-desc">导出当前会话消息及本地媒体</span>
+                            <span className="menu-desc">导出当前会话线上消息、线下记录及本地媒体/场景图</span>
                         </div>
                     </button>
                     <button className="menu-item" onClick={() => chatRecordImportRef.current?.click()} disabled={chatTransferBusy}>
@@ -1480,6 +1518,43 @@ export function ChatSettingsPanel({
                                         updateSession({ offlineSummaryRetry: c });
                                     }}
                                 />
+                            </div>
+                        </div>
+                        <div className="menu-item offline-history-policy-item">
+                            <ChatInfoIcon icon={Sparkles} color={BINDING_ACCENTS.preset} />
+                            <div className="menu-label-group">
+                                <span className="menu-label">线下历史双拼</span>
+                                <span className="menu-desc">最近原文 + 更早摘要，0 = 不传</span>
+                            </div>
+                            <div className="menu-right offline-history-counts">
+                                <label className="offline-history-count-field">
+                                    <span>原文</span>
+                                    <OfflineHistoryCountInput
+                                        value={offlineRawHistoryCount}
+                                        ariaLabel="线下历史最近原文轮数"
+                                        onCommit={next => {
+                                            setOfflineRawHistoryCount(next);
+                                            updateSession({
+                                                offlineRawHistoryCount: next,
+                                                offlineSummaryHistoryCount,
+                                            });
+                                        }}
+                                    />
+                                </label>
+                                <label className="offline-history-count-field">
+                                    <span>摘要</span>
+                                    <OfflineHistoryCountInput
+                                        value={offlineSummaryHistoryCount}
+                                        ariaLabel="线下历史更早摘要轮数"
+                                        onCommit={next => {
+                                            setOfflineSummaryHistoryCount(next);
+                                            updateSession({
+                                                offlineRawHistoryCount,
+                                                offlineSummaryHistoryCount: next,
+                                            });
+                                        }}
+                                    />
+                                </label>
                             </div>
                         </div>
                         <button className="menu-item" onClick={() => setShowScreenEffects(true)}>
@@ -1908,9 +1983,10 @@ export function ChatSettingsPanel({
                     confirmLabel="删除"
                     cancelLabel="取消"
                     onConfirm={() => {
-                        removeChatContact(session.contactId);
-                        // Fire-and-forget: AI reacts to being deleted
-                        triggerDeleteFriendReaction(session.contactId).catch(() => {});
+                        const characterId = resolveSessionCharacterId(session) || session.contactId;
+                        removeChatContact(characterId);
+                        // Fire-and-forget: AI reacts to being deleted with a persistent friend-request thread
+                        triggerDeleteFriendReaction(characterId).catch(() => {});
                         setShowConfirmDelete(false);
                         onDeleteFriend?.();
                     }}

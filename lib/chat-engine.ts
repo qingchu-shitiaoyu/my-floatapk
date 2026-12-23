@@ -8,6 +8,7 @@ import { maybeBuildStatusInjection } from "./perception/describe";
 import { loadCharacters } from "./character-storage";
 import { buildCharacterEconomyContext } from "./economy/character-income";
 import { buildLifePresenceContext } from "./life/life-memory-bridge";
+import { buildWardrobeOutfitContext } from "./wardrobe/character-outfits";
 import { buildScreenEffectPromptHint } from "./chat-screen-effects";
 import { loadDualPetSettings } from "./dual-pet-settings";
 import { emitChatPluginEvent, runChatPluginTransform } from "./chat-plugin-hooks";
@@ -70,6 +71,7 @@ import { retrieveCoreMemoriesForPrompt, retrieveMemoriesForPrompt } from "./memo
 import { formatCoreMemories, formatLongTermMemories } from "./memory-injector";
 import { maybeRunSummarization } from "./memory-summarizer";
 import { prepareShortTermContext } from "./short-term-assembler";
+import { shouldPreserveOfflineHistory } from "./offline-prompt-builder";
 import { parseActionTags, dispatchActions } from "./action-parser";
 import { findEnabledToolForSchema, getEnabledTools, type EnabledTool } from "./tool-storage";
 import { formatToolsForPrompt, formatToolSchema } from "./tool-prompt";
@@ -1934,7 +1936,7 @@ export async function buildChatPromptMessages(
     const now = new Date();
     const promptTimeContext = buildCharacterTimeContext(character.timeZone, now, loadChatAppSettings().timeAware !== false);
     const promptTimestampOptions = getPromptTimestampOptionsForTimeContext(promptTimeContext);
-    const memConfig = loadMemoryConfig();
+    const memConfig = loadMemoryConfig(character.id);
     const isOfflineMode = options?.appTags?.includes("offline") === true;
     const memoCapability = getInternalCapability("memo_archive");
     const memoPromptEnabled = resolvedAppId === "chat" && !session.isGroup && !isOfflineMode
@@ -1977,10 +1979,15 @@ export async function buildChatPromptMessages(
     const historyForPromptExpanded = expandVisionImageHistoryForPrompt(historyForPrompt);
     const { recentBlocks, truncatedHistory, wbActivationContext, unifiedRecentItems } = prepareShortTermContext(character.id, resolvedAppId, {
         history: historyForPromptExpanded,
-        includeDirectChatEntries: options?.includeDirectChatEntries ?? isOfflineMode,
+        // 线上私聊：不传 false，否则会被当成“显式排除所有私聊/线下摘要”；
+        // assembler 会按 appId=chat 跳过已在 history 里的线上 direct 条目，同时保留线下摘要。
+        includeDirectChatEntries: options?.includeDirectChatEntries ?? (isOfflineMode ? true : undefined),
         includeTimeline: options?.isolatedPromptContext !== true,
         includeNativeToolHistory: usesNativeActions,
         excludeOfflineSessionId: options?.excludeOfflineSessionId,
+        // 线下双拼历史保留用户选定的“最近原文 + 更早摘要”，不再让短期预算把已选条数裁掉；
+        // 线上聊天等时间线事件仍按短期记忆预算注入。
+        preserveHistory: isOfflineMode && shouldPreserveOfflineHistory(session),
         promptTimestampOptions,
     });
     const promptHistory = applyVisionImagePromptLimit(
@@ -2085,6 +2092,11 @@ export async function buildChatPromptMessages(
         offlineSummaryTag: preset?.story_summary_tag?.trim() || "summary",
         nativeToolHistory: usesNativeActions,
     });
+    // 当前穿搭按需注入：不依赖预设是否启用长期记忆块，也覆盖时间线里过时的换装记录。
+    if (!session.isGroup && options?.isolatedPromptContext !== true) {
+        const outfitContext = buildWardrobeOutfitContext(character.id);
+        if (outfitContext) llmMessages.push({ role: "system", content: outfitContext });
+    }
     // When the dual pet is enabled, explicitly require the status value the pet reads.
     // This remains independent of custom status-region presets, which may omit the native field.
     if (!session.isGroup && resolvedAppId === "chat") {

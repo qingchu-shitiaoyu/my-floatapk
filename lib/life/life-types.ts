@@ -250,6 +250,8 @@ export type LifeActorState = {
   manualPinned?: boolean;
   /** Online chat temporarily wakes a sleeping character for 20 minutes; schedule remains unchanged. */
   onlineChatAwakeUntil?: string | null;
+  /** 现场互动/手动叫醒后保持清醒的截止时间；期间不再被睡眠日程拦截，原日程不改写。 */
+  sceneAwakeUntil?: string | null;
   updatedAt: string;
 };
 
@@ -320,6 +322,8 @@ export type LifeSceneState = {
   images?: LifeSceneImage[];
   /** AI-maintained summary of what is currently true in this specific scene; separate from the location dossier and raw chat log. */
   currentDescription?: string;
+  /** 当前现场描述最后更新时间（ISO）；提示词据此判断描述是否已经过时。 */
+  currentDescriptionUpdatedAt?: string;
   /** 角色回合计数：用于按 sceneDescriptionInterval 节流「现场更新」观察记录；描述本身每轮更新。 */
   sceneDescriptionTurnCount?: number;
   /** Last scene-state fingerprint successfully auto-rendered; prevents duplicate cost after reopening. */

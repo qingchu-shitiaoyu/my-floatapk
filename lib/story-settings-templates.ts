@@ -30,6 +30,9 @@ const TEMPLATE_FIELDS = [
   "minChars",
   "maxChars",
   "userPerspective",
+  "storyHistoryMode",
+  "storyHistoryRawLimit",
+  "storyHistoryTokenBudget",
   "activeProseStyleSchemeId",
   "activeStatusSchemeId",
   "activeTheaterSchemeId",
@@ -72,6 +75,16 @@ function sanitizeTemplateSettings(value: unknown): StoryCharacterSettings {
   }
   if (source.userPerspective === "second" || source.userPerspective === "third" || source.userPerspective === "username") {
     settings.userPerspective = source.userPerspective;
+  }
+  if (source.storyHistoryMode === "raw" || source.storyHistoryMode === "memory") {
+    settings.storyHistoryMode = source.storyHistoryMode;
+  }
+  if (source.storyHistoryRawLimit !== undefined && source.storyHistoryRawLimit !== null && source.storyHistoryRawLimit !== ""
+    && Number.isFinite(Number(source.storyHistoryRawLimit))) {
+    settings.storyHistoryRawLimit = Math.round(Math.min(200, Math.max(0, Number(source.storyHistoryRawLimit))));
+  }
+  if (source.storyHistoryTokenBudget !== undefined && Number.isFinite(Number(source.storyHistoryTokenBudget))) {
+    settings.storyHistoryTokenBudget = Math.round(Math.min(1_000_000, Math.max(0, Number(source.storyHistoryTokenBudget))));
   }
   for (const field of ["activeProseStyleSchemeId", "activeStatusSchemeId", "activeTheaterSchemeId"] as const) {
     const id = readString(source[field], 120);

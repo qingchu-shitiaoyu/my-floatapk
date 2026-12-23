@@ -64,11 +64,12 @@ import {
     resolveStatusRegionComposition,
     resolveStatusRegionFullExample,
 } from "./chat-status-region";
-import { loadMemoryConfig, incrementEventCounter } from "./memory-storage";
+import { loadMemoryConfigForCharacters, incrementEventCounter } from "./memory-storage";
 import { retrieveCoreMemoriesForPrompt, retrieveMemoriesForPrompt } from "./memory-service";
 import { formatCoreMemories, formatLongTermMemories } from "./memory-injector";
 import { maybeRunSummarization } from "./memory-summarizer";
 import { prepareShortTermContext, prepareGroupShortTermContext } from "./short-term-assembler";
+import { shouldPreserveOfflineHistory } from "./offline-prompt-builder";
 import { parseActionTags, dispatchActions } from "./action-parser";
 import { getCustomStickerExample, loadCustomStickers } from "./custom-sticker-storage";
 import { formatCustomAppChatDirectivesForPrompt } from "./custom-app-chat-directives";
@@ -329,7 +330,7 @@ async function buildGroupChatPromptMessages(
         : baseAppTags;
     const isOfflineMode = activeAppTags.includes("offline");
 
-    const memConfig = loadMemoryConfig();
+    const memConfig = loadMemoryConfigForCharacters(participantIds);
     const allWorldBooks = loadWorldBooks();
 
     const now = new Date();
@@ -396,6 +397,8 @@ async function buildGroupChatPromptMessages(
         excludeGroupSessionId: isOfflineMode ? undefined : session.id,
         excludeOfflineSessionId: options?.excludeOfflineSessionId,
         includeNativeToolHistory: usesNativeActions,
+        // 线下双拼历史保留用户选定的“最近原文 + 更早摘要”；数量限制在 buildOfflinePromptHistory 中完成。
+        preserveHistory: isOfflineMode && shouldPreserveOfflineHistory(session),
         promptTimestampOptions: groupPromptTimestampOptions,
     });
     const promptHistory = applyVisionImagePromptLimit(
