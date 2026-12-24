@@ -132,7 +132,7 @@ async function buildRuleSnapshot(rule: BridgeRule): Promise<Record<string, unkno
             role: chat.role,
             content: BRIDGE_EVENT_SENTINEL,
             status: "sent",
-            createdAt: new Date().toISOString(),
+            createdAt: "1970-01-01T00:00:00.000Z",
             ...(historyRole ? { mediaData: { appHistoryRole: historyRole } as ChatMessage["mediaData"] } : {}),
         };
         const { llmMessages, character, config, preset, regexes, userIdentity } = await buildChatPromptMessages(
@@ -316,7 +316,7 @@ async function buildScreenChatSnapshot(): Promise<Record<string, unknown> | null
             role: "user",
             content: SCREEN_CHAT_SENTINEL,
             status: "sent",
-            createdAt: new Date().toISOString(),
+            createdAt: "1970-01-01T00:00:00.000Z",
         };
         const { llmMessages, character, config, preset, regexes, userIdentity } = await buildChatPromptMessages(
             session,
